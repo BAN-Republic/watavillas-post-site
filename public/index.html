@@ -59,6 +59,7 @@ main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px c
 .top{grid-column:1/-1;max-width:760px}
 h1{font-size:clamp(32px,5vw,50px);line-height:1.1;font-weight:800;color:var(--red)}
 .top p{font-size:18px;margin-top:6px}
+#openx{margin-top:14px}
 </style>
 <div class="page">
 <header>
@@ -66,7 +67,7 @@ h1{font-size:clamp(32px,5vw,50px);line-height:1.1;font-weight:800;color:var(--re
   <svg class="heart" viewBox="0 0 1010 1000" role="img" aria-label="වටවල තේ"><use href="#heart"/></svg>
 </header>
 <main>
-<div class="top"><h1 id="title">Christmas postcard එකක් යවමු</h1><p id="sub">පින්තූරයක් තෝරන්න, හිතේ තියෙන දේ ලියන්න, seal එක ගහලා download කරලා යවන්න.</p></div>
+<div class="top"><h1 id="title">Christmas postcard එකක් යවමු</h1><p id="sub">පින්තූරයක් තෝරන්න, හිතේ තියෙන දේ ලියන්න, seal එක ගහලා download කරලා යවන්න.</p><a class="main" id="openx" href="#" hidden data-ios="මේ page එක Safari එකෙන් open කරන්න">මේ page එක Chrome එකෙන් open කරන්න</a><p id="openhint" hidden>Open වෙන්නේ නැත්නම්, උඩ තියෙන ••• ඔබලා "Open in browser" තෝරන්න.</p></div>
 
 <style>
 .card{width:100%;max-width:540px;margin:auto;aspect-ratio:4/5;position:relative;border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px #fff3a0,0 2px 3px #7a3b0040,0 22px 36px -14px #7a3b0099}
@@ -286,7 +287,19 @@ const links=[...$('dl').querySelectorAll('a')], files={}; let run=0;
 const nameOf=k=>`watavillas-postcard${k==='card'?'':'-'+k}.${k==='pdf'?'pdf':'jpg'}`;
 async function ready(){const me=++run;for(const a of links){const k=a.dataset.k,b=await build(k);if(me!==run)return;
   if(a.href.startsWith('blob:'))URL.revokeObjectURL(a.href);files[k]=b;a.href=URL.createObjectURL(b);a.download=nameOf(k)}}
-const inApp=/FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
+const UA=navigator.userAgent, inApp=/FBAN|FBAV|FB_IAB|Instagram|Barcelona|TikTok|musical_ly|BytedanceWebview|Snapchat|LinkedInApp|Line\//i.test(UA), android=/Android/i.test(UA);
+// Facebook/Instagram's Android browser cannot save the card, so open the page in Chrome before anything is written
+const toChrome=()=>{track('open_chrome');const here=location.host+location.pathname+location.search;
+  location.href=`intent://${here}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent('https://'+here+'#stay')};end`};
+// iPhone: Safari's x-safari-https link (works from many in-app browsers on iOS 17+; if blocked, the button and hint stay)
+const ios=/iPhone|iPad|iPod/i.test(UA)||(/Macintosh/.test(UA)&&navigator.maxTouchPoints>1);
+const toSafari=()=>{track('open_safari');location.href='x-safari-https://'+location.host+location.pathname+location.search};
+if(inApp&&(android||ios)){const go=android?toChrome:toSafari,b=$('openx');
+  if(!android)b.textContent=b.dataset.ios;
+  b.hidden=$('openhint').hidden=false;b.onclick=e=>{e.preventDefault();go()};
+  // if the app blocks the switch, cancel the half-started navigation so the page keeps working
+  if(location.hash!=='#stay'){go();setTimeout(()=>{if(document.visibilityState==='visible')window.stop()},1500)}}
+const fileOf=k=>new File([files[k]],nameOf(k),{type:k==='pdf'?'application/pdf':'image/jpeg'});
 const cardFile=b=>new File([b],nameOf('card'),{type:'image/jpeg'});
 try{$('share').hidden=!navigator.canShare?.({files:[cardFile(new Blob(['x']))]})}catch{}
 $('share').onclick=async()=>{
@@ -295,10 +308,14 @@ $('share').onclick=async()=>{
   catch(x){if(x?.name!=='AbortError')say('Share කරන්න බැරි වුණා. Download කරලා යවන්න.')}};
 const hold=b=>{const f=new FileReader();f.onload=()=>{$('holdimg').src=f.result;$('hold').showModal()};f.readAsDataURL(b)};
 $('holdx').onclick=()=>$('hold').close();
-$('dl').onclick=async e=>{const a=e.target.closest('a');if(!a)return;const k=a.dataset.k;
+$('dl').onclick=e=>{const a=e.target.closest('a');if(!a)return;const k=a.dataset.k;
   if(!files[k]){e.preventDefault();say('තත්පරයක් ඉන්න, card එක හැදෙනවා...');return}
-  if(inApp){e.preventDefault();if(k==='pdf')say('PDF එක ගන්න මේ page එක Chrome හෝ Safari එකෙන් open කරන්න.');else{hold(files[k]);track('hold_open',{file:k})}return}
+  if(inApp){e.preventDefault();let f;try{f=fileOf(k)}catch{}
+    // iPhone in Facebook/Instagram: the share sheet has "Save Image". No awaited work before share, or iOS blocks it.
+    if(f&&navigator.canShare?.({files:[f]})){navigator.share({files:[f]}).then(()=>track('download',{file:k,method:'share'}),x=>{if(x?.name!=='AbortError')inAppFallback(k)});return}
+    inAppFallback(k);return}
   track('download',{file:k});say('Download වෙනවා!')};
+const inAppFallback=k=>{if(k==='pdf')say('PDF එක ගන්න මේ page එක Chrome හෝ Safari එකෙන් open කරන්න.');else{hold(files[k]);track('hold_open',{file:k})}};
 $('pics').onchange=e=>{s.pic=+e.target.value;draw()};
 for(const k of['to','from','text']){$(k).oninput=()=>{s[k]=$(k).value;say('');draw()}}
 $('lines').onclick=e=>{const b=e.target.closest('button');if(b){s.text=LINES[b.dataset.i];say('');draw()}};
